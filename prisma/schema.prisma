@@ -1,0 +1,258 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MembershipRole {
+  GYM_ADMIN
+  TRAINER
+  MEMBER
+}
+
+enum WeightUnit {
+  KG
+  LB
+}
+
+enum PlanAssignmentStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+  SUPERSEDED
+}
+
+enum PlanChangeRequestStatus {
+  OPEN
+  ACCEPTED
+  DECLINED
+}
+
+model Gym {
+  id                String          @id @default(uuid()) @db.Uuid
+  name              String
+  slug              String          @unique
+  brandName         String?
+  logoUrl           String?
+  defaultWeightUnit WeightUnit      @default(KG)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+  memberships       Membership[]
+  workoutPlans      WorkoutPlan[]
+  nutritionPlans    NutritionPlan[]
+}
+
+model User {
+  id          String       @id @default(uuid()) @db.Uuid
+  email       String       @unique
+  displayName String
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  memberships Membership[]
+}
+
+model Membership {
+  id                            String                    @id @default(uuid()) @db.Uuid
+  gymId                         String                    @db.Uuid
+  userId                        String                    @db.Uuid
+  createdAt                     DateTime                  @default(now()) @db.Timestamptz(3)
+  gym                           Gym                       @relation(fields: [gymId], references: [id])
+  user                          User                      @relation(fields: [userId], references: [id])
+  roles                         MembershipRoleGrant[]
+  createdWorkoutPlans           WorkoutPlan[]             @relation("WorkoutPlanCreator")
+  createdNutritionPlans         NutritionPlan[]           @relation("NutritionPlanCreator")
+  workoutAssignmentsAsMember    WorkoutPlanAssignment[]   @relation("WorkoutAssignmentMember")
+  workoutAssignmentsAsTrainer   WorkoutPlanAssignment[]   @relation("WorkoutAssignmentTrainer")
+  nutritionAssignmentsAsMember  NutritionPlanAssignment[] @relation("NutritionAssignmentMember")
+  nutritionAssignmentsAsTrainer NutritionPlanAssignment[] @relation("NutritionAssignmentTrainer")
+
+  @@unique([gymId, userId])
+  @@unique([gymId, id])
+  @@index([gymId])
+}
+
+model MembershipRoleGrant {
+  membershipId String         @db.Uuid
+  role         MembershipRole
+  membership   Membership     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@id([membershipId, role])
+}
+
+model WorkoutPlan {
+  id                    String               @id @default(uuid()) @db.Uuid
+  gymId                 String               @db.Uuid
+  createdByMembershipId String               @db.Uuid
+  name                  String
+  description           String?
+  createdAt             DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime             @updatedAt @db.Timestamptz(3)
+  gym                   Gym                  @relation(fields: [gymId], references: [id])
+  createdBy             Membership           @relation("WorkoutPlanCreator", fields: [createdByMembershipId], references: [id])
+  versions              WorkoutPlanVersion[]
+
+  @@unique([gymId, id])
+  @@index([gymId, name])
+}
+
+model WorkoutPlanVersion {
+  id            String                  @id @default(uuid()) @db.Uuid
+  workoutPlanId String                  @db.Uuid
+  version       Int
+  createdAt     DateTime                @default(now()) @db.Timestamptz(3)
+  workoutPlan   WorkoutPlan             @relation(fields: [workoutPlanId], references: [id])
+  sessions      WorkoutSession[]
+  assignments   WorkoutPlanAssignment[]
+
+  @@unique([workoutPlanId, version])
+  @@unique([id, workoutPlanId])
+}
+
+model WorkoutSession {
+  id          String              @id @default(uuid()) @db.Uuid
+  versionId   String              @db.Uuid
+  name        String
+  position    Int
+  notes       String?
+  version     WorkoutPlanVersion  @relation(fields: [versionId], references: [id])
+  exercises   WorkoutExercise[]
+  completions WorkoutCompletion[]
+
+  @@unique([versionId, position])
+}
+
+model WorkoutExercise {
+  id           String         @id @default(uuid()) @db.Uuid
+  sessionId    String         @db.Uuid
+  name         String
+  sets         Int
+  reps         String
+  instructions String?
+  position     Int
+  session      WorkoutSession @relation(fields: [sessionId], references: [id])
+
+  @@unique([sessionId, position])
+}
+
+model WorkoutPlanAssignment {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  workoutPlanVersionId String                     @db.Uuid
+  memberMembershipId   String                     @db.Uuid
+  trainerMembershipId  String                     @db.Uuid
+  supersedesId         String?                    @unique @db.Uuid
+  status               PlanAssignmentStatus       @default(ACTIVE)
+  assignedAt           DateTime                   @default(now()) @db.Timestamptz(3)
+  startsAt             DateTime?                  @db.Timestamptz(3)
+  version              WorkoutPlanVersion         @relation(fields: [workoutPlanVersionId], references: [id])
+  member               Membership                 @relation("WorkoutAssignmentMember", fields: [memberMembershipId], references: [id])
+  trainer              Membership                 @relation("WorkoutAssignmentTrainer", fields: [trainerMembershipId], references: [id])
+  supersedes           WorkoutPlanAssignment?     @relation("WorkoutAssignmentSupersession", fields: [supersedesId], references: [id])
+  supersededBy         WorkoutPlanAssignment?     @relation("WorkoutAssignmentSupersession")
+  completions          WorkoutCompletion[]
+  changeRequests       WorkoutPlanChangeRequest[]
+
+  @@index([memberMembershipId, status])
+  @@index([trainerMembershipId, status])
+}
+
+model WorkoutCompletion {
+  id           String                @id @default(uuid()) @db.Uuid
+  assignmentId String                @db.Uuid
+  sessionId    String                @db.Uuid
+  completedAt  DateTime              @default(now()) @db.Timestamptz(3)
+  assignment   WorkoutPlanAssignment @relation(fields: [assignmentId], references: [id])
+  session      WorkoutSession        @relation(fields: [sessionId], references: [id])
+
+  @@index([assignmentId, completedAt])
+}
+
+model WorkoutPlanChangeRequest {
+  id           String                  @id @default(uuid()) @db.Uuid
+  assignmentId String                  @db.Uuid
+  message      String
+  status       PlanChangeRequestStatus @default(OPEN)
+  response     String?
+  createdAt    DateTime                @default(now()) @db.Timestamptz(3)
+  reviewedAt   DateTime?               @db.Timestamptz(3)
+  assignment   WorkoutPlanAssignment   @relation(fields: [assignmentId], references: [id])
+
+  @@index([assignmentId, status])
+}
+
+model NutritionPlan {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  gymId                 String                 @db.Uuid
+  createdByMembershipId String                 @db.Uuid
+  name                  String
+  description           String?
+  createdAt             DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime               @updatedAt @db.Timestamptz(3)
+  gym                   Gym                    @relation(fields: [gymId], references: [id])
+  createdBy             Membership             @relation("NutritionPlanCreator", fields: [createdByMembershipId], references: [id])
+  versions              NutritionPlanVersion[]
+
+  @@unique([gymId, id])
+  @@index([gymId, name])
+}
+
+model NutritionPlanVersion {
+  id              String                    @id @default(uuid()) @db.Uuid
+  nutritionPlanId String                    @db.Uuid
+  version         Int
+  createdAt       DateTime                  @default(now()) @db.Timestamptz(3)
+  nutritionPlan   NutritionPlan             @relation(fields: [nutritionPlanId], references: [id])
+  meals           NutritionMeal[]
+  assignments     NutritionPlanAssignment[]
+
+  @@unique([nutritionPlanId, version])
+  @@unique([id, nutritionPlanId])
+}
+
+model NutritionMeal {
+  id           String               @id @default(uuid()) @db.Uuid
+  versionId    String               @db.Uuid
+  dayNumber    Int?
+  name         String
+  timing       String?
+  instructions String
+  position     Int
+  version      NutritionPlanVersion @relation(fields: [versionId], references: [id])
+
+  @@unique([versionId, position])
+}
+
+model NutritionPlanAssignment {
+  id                     String                       @id @default(uuid()) @db.Uuid
+  nutritionPlanVersionId String                       @db.Uuid
+  memberMembershipId     String                       @db.Uuid
+  trainerMembershipId    String                       @db.Uuid
+  supersedesId           String?                      @unique @db.Uuid
+  status                 PlanAssignmentStatus         @default(ACTIVE)
+  assignedAt             DateTime                     @default(now()) @db.Timestamptz(3)
+  startsAt               DateTime?                    @db.Timestamptz(3)
+  version                NutritionPlanVersion         @relation(fields: [nutritionPlanVersionId], references: [id])
+  member                 Membership                   @relation("NutritionAssignmentMember", fields: [memberMembershipId], references: [id])
+  trainer                Membership                   @relation("NutritionAssignmentTrainer", fields: [trainerMembershipId], references: [id])
+  supersedes             NutritionPlanAssignment?     @relation("NutritionAssignmentSupersession", fields: [supersedesId], references: [id])
+  supersededBy           NutritionPlanAssignment?     @relation("NutritionAssignmentSupersession")
+  changeRequests         NutritionPlanChangeRequest[]
+
+  @@index([memberMembershipId, status])
+  @@index([trainerMembershipId, status])
+}
+
+model NutritionPlanChangeRequest {
+  id           String                  @id @default(uuid()) @db.Uuid
+  assignmentId String                  @db.Uuid
+  message      String
+  status       PlanChangeRequestStatus @default(OPEN)
+  response     String?
+  createdAt    DateTime                @default(now()) @db.Timestamptz(3)
+  reviewedAt   DateTime?               @db.Timestamptz(3)
+  assignment   NutritionPlanAssignment @relation(fields: [assignmentId], references: [id])
+
+  @@index([assignmentId, status])
+}
