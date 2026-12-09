@@ -2,12 +2,26 @@
 
 NestJS API for the gym workout and nutrition planning app.
 
+## Shared product requirements
+
+The product direction for roles, gyms, trainers, user accounts, guest access,
+and subscription tiers is documented in
+[`gym-app/docs/PRODUCT_REQUIREMENTS.md`](https://github.com/cargarn/gym-app/blob/main/docs/PRODUCT_REQUIREMENTS.md).
+Consult it before changing backend authorization, the Prisma schema, or API
+contracts. It records unresolved decisions separately from confirmed
+requirements. When both repositories are checked out side by side, the local
+document is `../gym-app/docs/PRODUCT_REQUIREMENTS.md`.
+
 ## Stack
 
 - TypeScript and NestJS
 - PostgreSQL with Prisma ORM
 - REST API with OpenAPI documentation
 - pnpm
+
+See [Backend architecture and development](docs/ARCHITECTURE.md) for the
+module structure, request and authorization flows, data model overview, and
+build workflow.
 
 ## Development
 
@@ -25,6 +39,50 @@ schema, or running migrations.
 - Database readiness endpoint: `GET /api/v1/health/ready`
 - OpenAPI UI: `/api/docs`
 - OpenAPI JSON: `/api/docs-json`
+- Google sign-in requires `GOOGLE_CLIENT_ID`.
+- Credentialed browser requests are allowed from `FRONTEND_ORIGINS`, a
+  comma-separated list that defaults to `http://localhost:5173`.
+
+Google sign-in validates an ID token server-side and issues an HTTP-only
+session cookie. Set `GOOGLE_CLIENT_ID` to the OAuth client ID used by the
+frontend. The frontend origin must be listed in `FRONTEND_ORIGINS`.
+
+Initial API endpoints:
+
+- `POST /api/v1/auth/google` validates a Google ID token and sets the session
+  cookie.
+- `GET /api/v1/auth/me` returns the signed-in user, tier, platform roles, and
+  gym memberships.
+- `POST /api/v1/auth/logout` revokes the current session.
+- `POST /api/v1/admin/gyms` creates a gym; SuperAdmin only.
+- `PATCH /api/v1/admin/users/:userId/tier` changes a user's tier; SuperAdmin
+  only.
+- `GET /api/v1/workout-plans/mine` and `POST /api/v1/workout-plans/mine`
+  list/create the signed-in user's standalone workout routines.
+- `POST /api/v1/workout-plans/:planId/sessions/:sessionId/completions` records
+  a completion for the owner's standalone routine.
+
+To export the OpenAPI contract without starting the API or connecting to the
+database, run:
+
+```sh
+pnpm api:export > ../gym-app/src/api/openapi.json
+```
+
+Then regenerate the frontend types from the `gym-app` repository with
+`pnpm exec openapi-typescript src/api/openapi.json -o src/api/schema.d.ts`.
+Alternatively, run `pnpm api:update` in the frontend while the backend is
+running.
+
+To bootstrap the one platform SuperAdmin, set
+`SUPERADMIN_BOOTSTRAP_EMAIL` to the verified Google account email and run:
+
+```sh
+pnpm auth:bootstrap-superadmin
+```
+
+The command refuses to replace an already configured SuperAdmin. Remove
+`SUPERADMIN_BOOTSTRAP_EMAIL` from the environment after bootstrapping.
 
 The liveness endpoint does not query the database. The readiness endpoint runs
 a lightweight database query and returns `503` if the database is unavailable.
@@ -53,6 +111,11 @@ After setting the URL, apply the checked-in migrations with:
 ```sh
 pnpm exec prisma migrate deploy
 ```
+
+The product-auth migration has not been applied to or verified against a
+deployment database. Before applying it to Supabase, verify the target project,
+review the migration and its legacy-data backfills, and take an appropriate
+backup.
 
 Do not run the demo seed against Supabase: it intentionally only permits local
 development databases.

@@ -13,6 +13,19 @@ enum MembershipRole {
   MEMBER
 }
 
+enum PlatformRole {
+  SUPER_ADMIN
+}
+
+enum UserTier {
+  NORMAL
+  PREMIUM
+}
+
+enum AuthProvider {
+  GOOGLE
+}
+
 enum WeightUnit {
   KG
   LB
@@ -46,12 +59,49 @@ model Gym {
 }
 
 model User {
-  id          String       @id @default(uuid()) @db.Uuid
-  email       String       @unique
-  displayName String
-  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
-  memberships Membership[]
+  id                  String              @id @default(uuid()) @db.Uuid
+  email               String              @unique
+  displayName         String
+  tier                UserTier            @default(NORMAL)
+  createdAt           DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
+  memberships         Membership[]
+  platformRoleGrants  PlatformRoleGrant[]
+  authIdentities      AuthIdentity[]
+  authSessions        AuthSession[]
+  createdWorkoutPlans WorkoutPlan[]       @relation("WorkoutPlanUserCreator")
+  workoutCompletions  WorkoutCompletion[]
+}
+
+model PlatformRoleGrant {
+  role      PlatformRole @id
+  userId    String       @unique @db.Uuid
+  grantedAt DateTime     @default(now()) @db.Timestamptz(3)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuthIdentity {
+  id              String       @id @default(uuid()) @db.Uuid
+  provider        AuthProvider
+  providerSubject String
+  userId          String       @db.Uuid
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  lastUsedAt      DateTime     @default(now()) @db.Timestamptz(3)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSubject])
+  @@index([userId])
+}
+
+model AuthSession {
+  id        String   @id @default(uuid()) @db.Uuid
+  tokenHash String   @unique
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
 }
 
 model Membership {
@@ -71,6 +121,7 @@ model Membership {
 
   @@unique([gymId, userId])
   @@unique([gymId, id])
+  @@unique([gymId, id, userId])
   @@index([gymId])
 }
 
@@ -84,18 +135,21 @@ model MembershipRoleGrant {
 
 model WorkoutPlan {
   id                    String               @id @default(uuid()) @db.Uuid
-  gymId                 String               @db.Uuid
-  createdByMembershipId String               @db.Uuid
+  gymId                 String?              @db.Uuid
+  createdByUserId       String               @db.Uuid
+  createdByMembershipId String?              @db.Uuid
   name                  String
   description           String?
   createdAt             DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime             @updatedAt @db.Timestamptz(3)
-  gym                   Gym                  @relation(fields: [gymId], references: [id])
-  createdBy             Membership           @relation("WorkoutPlanCreator", fields: [createdByMembershipId], references: [id])
+  gym                   Gym?                 @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  createdBy             Membership?          @relation("WorkoutPlanCreator", fields: [gymId, createdByMembershipId, createdByUserId], references: [gymId, id, userId], onDelete: Restrict)
+  createdByUser         User                 @relation("WorkoutPlanUserCreator", fields: [createdByUserId], references: [id])
   versions              WorkoutPlanVersion[]
 
   @@unique([gymId, id])
   @@index([gymId, name])
+  @@index([createdByUserId, name])
 }
 
 model WorkoutPlanVersion {
@@ -159,14 +213,17 @@ model WorkoutPlanAssignment {
 }
 
 model WorkoutCompletion {
-  id           String                @id @default(uuid()) @db.Uuid
-  assignmentId String                @db.Uuid
-  sessionId    String                @db.Uuid
-  completedAt  DateTime              @default(now()) @db.Timestamptz(3)
-  assignment   WorkoutPlanAssignment @relation(fields: [assignmentId], references: [id])
-  session      WorkoutSession        @relation(fields: [sessionId], references: [id])
+  id           String                 @id @default(uuid()) @db.Uuid
+  assignmentId String?                @db.Uuid
+  userId       String                 @db.Uuid
+  sessionId    String                 @db.Uuid
+  completedAt  DateTime               @default(now()) @db.Timestamptz(3)
+  assignment   WorkoutPlanAssignment? @relation(fields: [assignmentId], references: [id])
+  user         User                   @relation(fields: [userId], references: [id])
+  session      WorkoutSession         @relation(fields: [sessionId], references: [id])
 
   @@index([assignmentId, completedAt])
+  @@index([userId, completedAt])
 }
 
 model WorkoutPlanChangeRequest {

@@ -158,6 +158,7 @@ async function seedLocalData() {
     where: { id: seedIds.workoutPlan },
     update: {
       gymId: gym.id,
+      createdByUserId: trainerUser.id,
       createdByMembershipId: trainerMembership.id,
       name: 'Sample Full-Body Plan',
       description: 'Synthetic plan for local development and UI testing.',
@@ -165,6 +166,7 @@ async function seedLocalData() {
     create: {
       id: seedIds.workoutPlan,
       gymId: gym.id,
+      createdByUserId: trainerUser.id,
       createdByMembershipId: trainerMembership.id,
       name: 'Sample Full-Body Plan',
       description: 'Synthetic plan for local development and UI testing.',
@@ -242,11 +244,13 @@ async function seedLocalData() {
     where: { id: seedIds.workoutCompletion },
     update: {
       assignmentId: seedIds.workoutAssignment,
+      userId: memberUser.id,
       sessionId: seedIds.workoutSession,
     },
     create: {
       id: seedIds.workoutCompletion,
       assignmentId: seedIds.workoutAssignment,
+      userId: memberUser.id,
       sessionId: seedIds.workoutSession,
     },
   });

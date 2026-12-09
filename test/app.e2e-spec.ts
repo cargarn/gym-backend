@@ -11,10 +11,22 @@ describe('HealthController (e2e)', () => {
     $connect: vi.fn(),
     $disconnect: vi.fn(),
     $queryRaw: vi.fn(),
+    authSession: {
+      findFirst: vi.fn(),
+    },
+    user: {
+      findUnique: vi.fn(),
+    },
+    gym: {
+      create: vi.fn(),
+    },
   };
 
   beforeEach(async () => {
     prisma.$queryRaw.mockResolvedValue([{ result: 1 }]);
+    prisma.authSession.findFirst.mockReset();
+    prisma.user.findUnique.mockReset();
+    prisma.gym.create.mockReset();
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -40,6 +52,73 @@ describe('HealthController (e2e)', () => {
       .get('/api/v1/health/ready')
       .expect(200)
       .expect({ status: 'ok', database: 'connected' });
+  });
+
+  it('requires a session for the current-user endpoint', () => {
+    return request(app.getHttpServer()).get('/api/v1/auth/me').expect(401);
+  });
+
+  it('requires authentication before gym administration', () => {
+    return request(app.getHttpServer())
+      .post('/api/v1/admin/gyms')
+      .send({ name: 'New Gym', slug: 'new-gym' })
+      .expect(401);
+  });
+
+  it('rejects state-changing requests from an untrusted browser origin', () => {
+    return request(app.getHttpServer())
+      .post('/api/v1/auth/google')
+      .set('Origin', 'https://untrusted.example')
+      .send({ idToken: 'invalid-test-token' })
+      .expect(403);
+  });
+
+  it('allows only the SuperAdmin to create gyms', async () => {
+    prisma.authSession.findFirst.mockResolvedValue({
+      id: 'session-id',
+      userId: 'admin-id',
+    });
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'admin-id',
+      email: 'admin@example.com',
+      displayName: 'Platform administrator',
+      tier: 'NORMAL',
+      platformRoleGrants: [{ role: 'SUPER_ADMIN' }],
+      memberships: [],
+    });
+    prisma.gym.create.mockResolvedValue({
+      id: 'gym-id',
+      name: 'New Gym',
+      slug: 'new-gym',
+    });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/admin/gyms')
+      .set('Cookie', 'gym_session=valid-test-token')
+      .send({ name: 'New Gym', slug: 'new-gym' })
+      .expect(201)
+      .expect({ id: 'gym-id', name: 'New Gym', slug: 'new-gym' });
+  });
+
+  it('denies gym creation to a signed-in non-SuperAdmin', async () => {
+    prisma.authSession.findFirst.mockResolvedValue({
+      id: 'session-id',
+      userId: 'member-id',
+    });
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'member-id',
+      email: 'member@example.com',
+      displayName: 'Member',
+      tier: 'NORMAL',
+      platformRoleGrants: [],
+      memberships: [{ gymId: 'gym-id', roles: [{ role: 'GYM_ADMIN' }] }],
+    });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/admin/gyms')
+      .set('Cookie', 'gym_session=valid-test-token')
+      .send({ name: 'New Gym', slug: 'new-gym' })
+      .expect(403);
   });
 
   afterEach(async () => {
