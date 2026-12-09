@@ -18,8 +18,8 @@ pnpm start:dev
 ```
 
 The API listens on port `3000` by default. `ConfigModule` loads `.env` at
-startup; set `DATABASE_URL` to a PostgreSQL database before starting the API,
-validating the Prisma schema, or running migrations.
+startup; set `DATABASE_URL` before starting the API, validating the Prisma
+schema, or running migrations.
 
 - Liveness endpoint: `GET /api/v1/health`
 - Database readiness endpoint: `GET /api/v1/health/ready`
@@ -36,6 +36,26 @@ memberships and roles, versioned workout and nutrition plans, member
 assignments, workout completions, and plan-change requests. Assignments point
 to specific plan versions so template edits do not silently change a member's
 plan.
+
+### Supabase
+
+This API connects to Supabase's PostgreSQL database through Prisma; it does not
+need a Supabase API key or the Supabase JavaScript client. In the Supabase
+Dashboard, open your project and select **Connect**, then copy the **Session
+pooler** connection string (port `5432`) into `DATABASE_URL` in your local
+`.env`. The pooler works for both the running API and Prisma migrations. Keep
+the database password private; URL-encode special characters in it if needed.
+Never commit `.env` or use a Supabase `service_role` key as a database
+credential.
+
+After setting the URL, apply the checked-in migrations with:
+
+```sh
+pnpm exec prisma migrate deploy
+```
+
+Do not run the demo seed against Supabase: it intentionally only permits local
+development databases.
 
 ```sh
 pnpm db:validate
