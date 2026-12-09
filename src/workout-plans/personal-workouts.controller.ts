@@ -8,7 +8,7 @@ import {
   Post,
   Req,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedRequest } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreatePersonalWorkoutDto } from './dto/create-personal-workout.dto.js';
@@ -41,6 +41,7 @@ export class PersonalWorkoutsController {
   }
 
   @Post('mine')
+  @ApiBody({ type: () => CreatePersonalWorkoutDto })
   createOwnWorkout(
     @Body() body: CreatePersonalWorkoutDto,
     @Req() request: AuthenticatedRequest,
@@ -88,6 +89,8 @@ export class PersonalWorkoutsController {
   }
 
   @Post(':planId/sessions/:sessionId/completions')
+  @ApiParam({ name: 'planId' })
+  @ApiParam({ name: 'sessionId' })
   async completeOwnSession(
     @Param('planId', ParseUUIDPipe) planId: string,
     @Param('sessionId', ParseUUIDPipe) sessionId: string,

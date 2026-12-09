@@ -31,10 +31,11 @@ flowchart LR
     Docs -. "interactive API reference" .-> Browser
 ```
 
-In the current implementation, feature modules provide Google sign-in and
-session management, initial SuperAdmin actions, user-owned standalone workout
-routines, and health checks. Trainer-managed workout and nutrition workflows
-are not implemented yet.
+In the current implementation, feature modules provide password-based
+SuperAdmin access, optional Google sign-in for individuals, invitation-based
+gym account provisioning, session management, SuperAdmin actions, user-owned
+standalone workout routines, and health checks. Trainer-managed workout and
+nutrition workflows are not implemented yet.
 
 ## Application composition
 
@@ -47,8 +48,8 @@ HTTP server. The OpenAPI JSON is available at `/api/docs-json`.
 
 | Module | Responsibility |
 | --- | --- |
-| `AuthModule` | Google sign-in, session lifecycle, and global session/origin guards. |
-| `AdminModule` | SuperAdmin-only gym creation and user-tier updates. |
+| `AuthModule` | Password and optional Google sign-in, invitation acceptance, session lifecycle, and global session/origin guards. |
+| `AdminModule` | SuperAdmin gym/user administration and role-scoped gym account invitations. |
 | `WorkoutPlansModule` | An authenticated user's standalone workout routines and completions. |
 | `PrismaModule` | Shared database client and PostgreSQL connection. |
 | `HealthController` | Public liveness and database-readiness endpoints. |
@@ -80,9 +81,10 @@ sequenceDiagram
 ```
 
 The global `SessionAuthGuard` protects routes by default. Routes that are
-intentionally public use the `@Public()` decorator. Google sign-in is public;
-`/auth/me`, logout, administration, and personal workout routes require a
-valid session. Session tokens are random values held in an HTTP-only cookie;
+intentionally public use the `@Public()` decorator. Password sign-in, optional
+Google sign-in, and invitation acceptance are public; `/auth/me`, logout,
+administration, and personal workout routes require a valid session. Session
+tokens are random values held in an HTTP-only cookie;
 the database stores only their SHA-256 hashes. In production the cookie uses
 the `__Host-` prefix and the `Secure` attribute.
 
@@ -133,7 +135,7 @@ migration to a non-local database.
 ```text
 src/
   admin/                 SuperAdmin routes, guard, and DTOs
-  auth/                  Google identity, sessions, guards, and DTOs
+  auth/                  Password/Google auth, invitations, sessions, guards, and DTOs
   generated/prisma/      Generated Prisma client (do not hand-edit)
   prisma/                Shared Prisma module and service
   workout-plans/         Personal workout routes and DTOs
@@ -155,7 +157,9 @@ test/
 
 Install dependencies and configure the environment using the
 [README setup instructions](../README.md#development). The API expects
-`DATABASE_URL`; Google sign-in additionally needs `GOOGLE_CLIENT_ID`.
+`DATABASE_URL`; optional individual-user Google sign-in additionally needs
+`GOOGLE_CLIENT_ID`. Bootstrapping the SuperAdmin uses
+`SUPERADMIN_BOOTSTRAP_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD`.
 `FRONTEND_ORIGINS` is a comma-separated list of browser origins allowed to
 make credentialed requests.
 

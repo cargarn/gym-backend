@@ -45,23 +45,25 @@ enum PlanChangeRequestStatus {
 }
 
 model Gym {
-  id                String          @id @default(uuid()) @db.Uuid
-  name              String
-  slug              String          @unique
-  brandName         String?
-  logoUrl           String?
-  defaultWeightUnit WeightUnit      @default(KG)
-  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
-  memberships       Membership[]
-  workoutPlans      WorkoutPlan[]
-  nutritionPlans    NutritionPlan[]
+  id                 String              @id @default(uuid()) @db.Uuid
+  name               String
+  slug               String              @unique
+  brandName          String?
+  logoUrl            String?
+  defaultWeightUnit  WeightUnit          @default(KG)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+  memberships        Membership[]
+  workoutPlans       WorkoutPlan[]
+  nutritionPlans     NutritionPlan[]
+  accountInvitations AccountInvitation[]
 }
 
 model User {
   id                  String              @id @default(uuid()) @db.Uuid
   email               String              @unique
   displayName         String
+  passwordHash        String?
   tier                UserTier            @default(NORMAL)
   createdAt           DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
@@ -71,6 +73,25 @@ model User {
   authSessions        AuthSession[]
   createdWorkoutPlans WorkoutPlan[]       @relation("WorkoutPlanUserCreator")
   workoutCompletions  WorkoutCompletion[]
+  createdInvitations  AccountInvitation[] @relation("AccountInvitationCreator")
+}
+
+model AccountInvitation {
+  id              String         @id @default(uuid()) @db.Uuid
+  email           String
+  displayName     String
+  gymId           String         @db.Uuid
+  role            MembershipRole
+  tokenHash       String         @unique
+  createdByUserId String         @db.Uuid
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  expiresAt       DateTime       @db.Timestamptz(3)
+  acceptedAt      DateTime?      @db.Timestamptz(3)
+  gym             Gym            @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  createdBy       User           @relation("AccountInvitationCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([gymId, email, acceptedAt])
+  @@index([expiresAt])
 }
 
 model PlatformRoleGrant {

@@ -14,25 +14,25 @@ import {
 import { Type } from 'class-transformer';
 
 export class CreateWorkoutExerciseDto {
-  @ApiProperty({ maxLength: 120 })
+  @ApiProperty({ type: String, maxLength: 120 })
   @IsString()
   @MinLength(1)
   @MaxLength(120)
   name!: string;
 
-  @ApiProperty({ minimum: 1, maximum: 20 })
+  @ApiProperty({ type: Number, minimum: 1, maximum: 20 })
   @IsInt()
   @Min(1)
   @Max(20)
   sets!: number;
 
-  @ApiProperty({ maxLength: 80 })
+  @ApiProperty({ type: String, maxLength: 80 })
   @IsString()
   @MinLength(1)
   @MaxLength(80)
   reps!: string;
 
-  @ApiPropertyOptional({ maxLength: 1000 })
+  @ApiPropertyOptional({ type: String, maxLength: 1000 })
   @IsOptional()
   @IsString()
   @MaxLength(1000)
@@ -40,13 +40,13 @@ export class CreateWorkoutExerciseDto {
 }
 
 export class CreateWorkoutSessionDto {
-  @ApiProperty({ maxLength: 120 })
+  @ApiProperty({ type: String, maxLength: 120 })
   @IsString()
   @MinLength(1)
   @MaxLength(120)
   name!: string;
 
-  @ApiPropertyOptional({ maxLength: 2000 })
+  @ApiPropertyOptional({ type: String, maxLength: 2000 })
   @IsOptional()
   @IsString()
   @MaxLength(2000)
@@ -61,13 +61,13 @@ export class CreateWorkoutSessionDto {
 }
 
 export class CreatePersonalWorkoutDto {
-  @ApiProperty({ maxLength: 120 })
+  @ApiProperty({ type: String, maxLength: 120 })
   @IsString()
   @MinLength(1)
   @MaxLength(120)
   name!: string;
 
-  @ApiPropertyOptional({ maxLength: 2000 })
+  @ApiPropertyOptional({ type: String, maxLength: 2000 })
   @IsOptional()
   @IsString()
   @MaxLength(2000)

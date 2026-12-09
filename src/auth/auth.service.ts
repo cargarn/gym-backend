@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   ServiceUnavailableException,
@@ -8,9 +9,12 @@ import { ConfigService } from '@nestjs/config';
 import { OAuth2Client } from 'google-auth-library';
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client.js';
-import { AuthProvider } from '../generated/prisma/enums.js';
+import { AuthProvider, PlatformRole } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from './auth.types.js';
+import { AcceptInvitationDto } from './dto/accept-invitation.dto.js';
+import { PasswordSignInDto } from './dto/password-sign-in.dto.js';
+import { hashPassword, verifyPassword } from './password-hasher.js';
 
 const SESSION_LIFETIME_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -88,18 +92,115 @@ export class AuthService {
       });
     }
 
-    const userId = await this.findOrCreateGoogleUser(profile);
-    const token = randomBytes(32).toString('base64url');
-
-    await this.prisma.authSession.create({
-      data: {
-        tokenHash: this.hashToken(token),
-        userId,
-        expiresAt: new Date(Date.now() + SESSION_LIFETIME_MS),
+    const identityWhere = {
+      provider_providerSubject: {
+        provider: AuthProvider.GOOGLE,
+        providerSubject: profile.subject,
       },
+    };
+    const [existingIdentity, existingUser] = await Promise.all([
+      this.prisma.authIdentity.findUnique({
+        where: identityWhere,
+        select: { userId: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { email: profile.email },
+        select: { id: true },
+      }),
+    ]);
+    const accountUserId = existingIdentity?.userId ?? existingUser?.id;
+
+    if (accountUserId) {
+      const superAdminGrant = await this.prisma.platformRoleGrant.findUnique({
+        where: { role: PlatformRole.SUPER_ADMIN },
+        select: { userId: true },
+      });
+      if (superAdminGrant?.userId === accountUserId) {
+        throw new UnauthorizedException(
+          'The platform administrator must use password sign-in.',
+        );
+      }
+    }
+
+    const userId = await this.findOrCreateGoogleUser(profile);
+    return this.issueSession(userId);
+  }
+
+  async signInWithPassword(
+    credentials: PasswordSignInDto,
+  ): Promise<{ token: string; user: AuthenticatedUser }> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: credentials.email.trim().toLowerCase() },
+      select: { id: true, passwordHash: true },
     });
 
-    return { token, user: await this.loadAuthenticatedUser(userId) };
+    if (
+      !user?.passwordHash ||
+      !(await verifyPassword(credentials.password, user.passwordHash))
+    ) {
+      throw new UnauthorizedException('Email or password is incorrect.');
+    }
+
+    return this.issueSession(user.id);
+  }
+
+  async acceptInvitation(invitation: AcceptInvitationDto): Promise<void> {
+    const tokenHash = this.hashToken(invitation.token);
+    const acceptedAt = new Date();
+
+    await this.prisma.$transaction(async (transaction) => {
+      const pendingInvitation = await transaction.accountInvitation.findUnique({
+        where: { tokenHash },
+      });
+
+      if (
+        !pendingInvitation ||
+        pendingInvitation.acceptedAt ||
+        pendingInvitation.expiresAt <= acceptedAt
+      ) {
+        throw new BadRequestException(
+          'This invitation is invalid, expired, or already accepted.',
+        );
+      }
+
+      const existingUser = await transaction.user.findUnique({
+        where: { email: pendingInvitation.email },
+        select: { id: true },
+      });
+      if (existingUser) {
+        throw new ConflictException(
+          'An account already exists for this invitation email.',
+        );
+      }
+
+      const claimedInvitation = await transaction.accountInvitation.updateMany({
+        where: {
+          id: pendingInvitation.id,
+          acceptedAt: null,
+          expiresAt: { gt: acceptedAt },
+        },
+        data: { acceptedAt },
+      });
+      if (claimedInvitation.count !== 1) {
+        throw new BadRequestException(
+          'This invitation is invalid, expired, or already accepted.',
+        );
+      }
+
+      await transaction.user.create({
+        data: {
+          email: pendingInvitation.email,
+          displayName: pendingInvitation.displayName,
+          passwordHash: await hashPassword(invitation.password),
+          memberships: {
+            create: {
+              gymId: pendingInvitation.gymId,
+              roles: { create: { role: pendingInvitation.role } },
+            },
+          },
+        },
+      });
+    });
   }
 
   async authenticateSession(token: string): Promise<{
@@ -236,6 +337,20 @@ export class AuthService {
 
       throw error;
     }
+  }
+
+  private async issueSession(
+    userId: string,
+  ): Promise<{ token: string; user: AuthenticatedUser }> {
+    const token = randomBytes(32).toString('base64url');
+    await this.prisma.authSession.create({
+      data: {
+        tokenHash: this.hashToken(token),
+        userId,
+        expiresAt: new Date(Date.now() + SESSION_LIFETIME_MS),
+      },
+    });
+    return { token, user: await this.loadAuthenticatedUser(userId) };
   }
 
   private hashToken(token: string): string {

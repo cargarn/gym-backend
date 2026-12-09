@@ -39,24 +39,39 @@ schema, or running migrations.
 - Database readiness endpoint: `GET /api/v1/health/ready`
 - OpenAPI UI: `/api/docs`
 - OpenAPI JSON: `/api/docs-json`
-- Google sign-in requires `GOOGLE_CLIENT_ID`.
+- Optional Google sign-in for individual accounts requires `GOOGLE_CLIENT_ID`.
+- SuperAdmin password bootstrap requires `SUPERADMIN_BOOTSTRAP_EMAIL` and
+  `SUPERADMIN_BOOTSTRAP_PASSWORD`.
 - Credentialed browser requests are allowed from `FRONTEND_ORIGINS`, a
   comma-separated list that defaults to `http://localhost:5173`.
 
 Google sign-in validates an ID token server-side and issues an HTTP-only
-session cookie. Set `GOOGLE_CLIENT_ID` to the OAuth client ID used by the
-frontend. The frontend origin must be listed in `FRONTEND_ORIGINS`.
+session cookie for individual accounts; the SuperAdmin cannot use Google
+sign-in. Set `GOOGLE_CLIENT_ID` to the OAuth client ID used by the frontend
+when that sign-in experience is enabled. The frontend origin must be listed in
+`FRONTEND_ORIGINS`.
 
-Initial API endpoints:
+Authentication and administration endpoints:
 
-- `POST /api/v1/auth/google` validates a Google ID token and sets the session
-  cookie.
+- `POST /api/v1/auth/password` authenticates the manually provisioned
+  SuperAdmin and sets an HTTP-only session cookie.
+- `POST /api/v1/auth/google` optionally authenticates an individual account
+  from a verified Google ID token.
+- `POST /api/v1/auth/invitations/accept` accepts a one-time gym invitation and
+  sets the invitee's password.
 - `GET /api/v1/auth/me` returns the signed-in user, tier, platform roles, and
   gym memberships.
 - `POST /api/v1/auth/logout` revokes the current session.
+- `GET /api/v1/admin/gyms` and `GET /api/v1/admin/users` list platform records;
+  SuperAdmin only.
 - `POST /api/v1/admin/gyms` creates a gym; SuperAdmin only.
 - `PATCH /api/v1/admin/users/:userId/tier` changes a user's tier; SuperAdmin
   only.
+- `POST /api/v1/admin/gyms/:gymId/invitations` provisions a gym manager,
+  trainer, or member. SuperAdmin may invite any gym role; gym managers may
+  invite trainers and members; trainers may invite members. For new accounts,
+  the endpoint returns the one-time token for the administration interface to
+  copy into a link. The API does not send invitation email.
 - `GET /api/v1/workout-plans/mine` and `POST /api/v1/workout-plans/mine`
   list/create the signed-in user's standalone workout routines.
 - `POST /api/v1/workout-plans/:planId/sessions/:sessionId/completions` records
@@ -75,14 +90,17 @@ Alternatively, run `pnpm api:update` in the frontend while the backend is
 running.
 
 To bootstrap the one platform SuperAdmin, set
-`SUPERADMIN_BOOTSTRAP_EMAIL` to the verified Google account email and run:
+`SUPERADMIN_BOOTSTRAP_EMAIL` and `SUPERADMIN_BOOTSTRAP_PASSWORD` in the
+backend environment and run:
 
 ```sh
 pnpm auth:bootstrap-superadmin
 ```
 
-The command refuses to replace an already configured SuperAdmin. Remove
-`SUPERADMIN_BOOTSTRAP_EMAIL` from the environment after bootstrapping.
+The password must contain 12–128 characters and is stored only as a
+memory-hard password hash. The command refuses to assign the SuperAdmin role
+to a second account. Remove both bootstrap variables from the environment
+after provisioning the account.
 
 The liveness endpoint does not query the database. The readiness endpoint runs
 a lightweight database query and returns `503` if the database is unavailable.
@@ -112,10 +130,10 @@ After setting the URL, apply the checked-in migrations with:
 pnpm exec prisma migrate deploy
 ```
 
-The product-auth migration has not been applied to or verified against a
-deployment database. Before applying it to Supabase, verify the target project,
-review the migration and its legacy-data backfills, and take an appropriate
-backup.
+The checked-in product and manual-SuperAdmin migrations have not been applied
+to or verified against a deployment database. Before applying them to
+Supabase, verify the target project, review the migrations and their
+legacy-data backfills, and take an appropriate backup.
 
 Do not run the demo seed against Supabase: it intentionally only permits local
 development databases.
